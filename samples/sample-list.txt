@@ -1,0 +1,21 @@
+# LinkCheck 示例输入
+# 这个文件本身就是"任意文本"，工具会自动从里面抽出链接，所以下面用公共站点做演示
+
+1.正常站点
+https://example.com/
+https://www.wikipedia.org/
+
+2.重复链接会被自动去重
+https://example.com/
+
+3.页面不存在（站点本身还活着）
+https://www.wikipedia.org/wiki/LinkCheck_Demo_No_Such_Page
+
+4.域名解析失败
+https://linkcheck-demo-gone.invalid/
+
+5.同一行里出现多个链接也能识别
+https://example.com/ 和 http://example.org/plain
+
+说明：域名停放、已关站、反爬拦截等判定需要真实站点样本，规则见 docs/判定规则.md，
+实际使用时把这份清单替换成自己的即可。
