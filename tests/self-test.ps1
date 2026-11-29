@@ -146,8 +146,27 @@ Assert-True ($info2.Title -eq '国标标题') 'GBK 标题解析' $info2.Title
 Assert-True ($info2.Encoding -eq 'gbk') '编码标记为 gbk'
 Remove-Item -LiteralPath $tmpDir -Recurse -Force
 
+Write-Host '== 6. 输入清单编码 ==' -ForegroundColor Cyan
+$inputDir = New-TempWorkDir -Prefix 'lc_input'
+$legacyEnc = Get-LegacyEncoding
+if ($legacyEnc) {
+    $gbkInput = Join-Path $inputDir 'gbk-list.txt'
+    [IO.File]::WriteAllText($gbkInput, "资源站清单：https://example.com/a`r`n中文说明", $legacyEnc)
+    $gbkText = Read-InputText -Path $gbkInput
+    Assert-True ($gbkText -match '资源站清单') 'GBK 清单按回退编码读出中文'
+    Assert-True (@(Get-UrlFromText -Text ($gbkText -split "`r?`n") -Source $gbkInput).Count -eq 1) 'GBK 清单仍能抽出链接'
+} else {
+    Write-Host '  [SKIP] 当前平台无代码页支持，跳过 GBK 用例' -ForegroundColor DarkGray
+}
+$bomInput = Join-Path $inputDir 'bom-list.txt'
+[IO.File]::WriteAllText($bomInput, "UTF-8 带 BOM：https://example.com/b`r`n", (New-Object System.Text.UTF8Encoding($true)))
+$bomText = Read-InputText -Path $bomInput
+Assert-True ($bomText[0] -ne [char]0xFEFF) 'BOM 不被当成正文'
+Assert-True ($bomText -match 'UTF-8 带 BOM') 'BOM 清单中文正常'
+Remove-Item -LiteralPath $inputDir -Recurse -Force
+
 if ($Live) {
-    Write-Host '== 6. 联网用例 ==' -ForegroundColor Cyan
+    Write-Host '== 7. 联网用例 ==' -ForegroundColor Cyan
     $liveDir = New-TempWorkDir -Prefix 'lc_live'
     $rec = @(Invoke-CurlProbe -Url @('https://example.com/', 'https://linkcheck-demo-gone.invalid/') -WorkDir $liveDir -TimeoutSec 25 -Throttle 2)
     $ok = Get-LinkVerdict -Probe $rec[0] -Keywords $keywords -BodyText (Read-BodyText -Path $rec[0].BodyPath).Text

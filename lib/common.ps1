@@ -6,6 +6,33 @@
 
 Set-StrictMode -Version Latest
 
+# .NET Core 默认不带代码页编码（936/GB18030），不注册 provider 时
+# PowerShell 7 在 Linux/macOS 上 [Text.Encoding]::GetEncoding(936) 会抛错
+try {
+    $codePagesProvider = [System.Text.CodePagesEncodingProvider]::Instance
+    [System.Text.Encoding]::RegisterProvider($codePagesProvider)
+} catch {
+    # .NET Framework（PowerShell 5.1）自带代码页，无需注册
+}
+
+function Get-LegacyEncoding {
+    <#
+        .SYNOPSIS
+        取 GBK / GB18030 编码；当前平台没有代码页支持时返回 $null。
+        .DESCRIPTION
+        优先 936（GBK），不可用时退 54936（GB18030）；都不可用返回 $null 由调用方降级处理。
+    #>
+    param([int]$CodePage = 936)
+
+    foreach ($cp in @($CodePage, 54936)) {
+        try {
+            $enc = [System.Text.Encoding]::GetEncoding($cp)
+            if ($null -ne $enc) { return $enc }
+        } catch { }
+    }
+    return $null
+}
+
 function Resolve-CurlExe {
     <#
         .SYNOPSIS
@@ -112,6 +139,37 @@ function Get-RegistrableDomain {
     return $tail2
 }
 
+function Read-InputText {
+    <#
+        .SYNOPSIS
+        读取待检测的清单文本，自动识别编码。
+        .DESCRIPTION
+        有 BOM 时按 BOM 解码；无 BOM 时先做严格 UTF-8 解码，失败再回退 GB18030/GBK。
+        Windows 上另存为 ANSI 的清单很常见，直接按 UTF-8 读会把中文全变成乱码。
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -eq 0) { return '' }
+
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+        return [Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
+    }
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
+        return [Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+    }
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) {
+        return [Text.Encoding]::BigEndianUnicode.GetString($bytes, 2, $bytes.Length - 2)
+    }
+
+    $strict = New-Object System.Text.UTF8Encoding($false, $true)
+    try { return $strict.GetString($bytes) } catch { }
+
+    $legacy = Get-LegacyEncoding
+    if ($legacy) { return $legacy.GetString($bytes) }
+    return [Text.Encoding]::UTF8.GetString($bytes)
+}
+
 function Read-BodyText {
     <#
         .SYNOPSIS
@@ -146,14 +204,23 @@ function Read-BodyText {
         $encoding = 'utf-8'
         $charsetMatch = [regex]::Match($utf8, '(?i)charset\s*=\s*["'']?(gb2312|gbk|gb18030)')
         if ($charsetMatch.Success) {
-            $gbk = [Text.Encoding]::GetEncoding(936)
-            $text = $gbk.GetString($buf, 0, $read)
-            $encoding = 'gbk'
+            $legacy = Get-LegacyEncoding
+            if ($legacy) {
+                $text = $legacy.GetString($buf, 0, $read)
+                $encoding = 'gbk'
+            } else {
+                # 平台没有代码页支持（如未注册 provider 的 Linux 版 PowerShell）
+                $encoding = 'utf-8(codepage-unavailable)'
+            }
         } elseif ($utf8.IndexOf([char]0xFFFD) -ge 0 -and $utf8.Length -gt 0) {
             # 无声明但出现替换字符，按 GBK 再试一次
-            $gbk = [Text.Encoding]::GetEncoding(936)
-            $text = $gbk.GetString($buf, 0, $read)
-            $encoding = 'gbk(fallback)'
+            $legacy = Get-LegacyEncoding
+            if ($legacy) {
+                $text = $legacy.GetString($buf, 0, $read)
+                $encoding = 'gbk(fallback)'
+            } else {
+                $encoding = 'utf-8(replacement-chars)'
+            }
         }
 
         $m = [regex]::Match($text, '<title[^>]*>(.*?)</title>', 'IgnoreCase, Singleline')

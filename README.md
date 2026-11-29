@@ -101,6 +101,7 @@ $rows | Where-Object Severity -eq 'fail' | Select-Object Url, VerdictLabel
 
 ## 设计取舍
 
+- **清单编码自动识别**：BOM → 严格 UTF-8 解码 → GB18030/GBK 回退。Windows 上另存为 ANSI 的清单不会再整篇乱码，非 Windows 平台缺代码页时按 UTF-8 降级并在 `Encoding` 字段标明。
 - **用 curl 而不是 Invoke-WebRequest**：curl 的退出码能区分 DNS、TCP、TLS、重置、超时，HTTP 客户端往往只会抛一句笼统的异常。
 - **每条 URL 生成一个 curl 配置文件**（`curl -K`）：Windows 下 `Start-Process` 传含空格/引号的参数极易出错，配置文件把 UA、Header、超时、写出口径都固化下来。
 - **并发靠多进程**：`Start-Process` 起一批 curl 再 `WaitForExit`，在 5.1 和 7.x 上行为一致，不依赖 `ForEach-Object -Parallel`。
@@ -117,7 +118,7 @@ $rows | Where-Object Severity -eq 'fail' | Select-Object Url, VerdictLabel
 ## 自检
 
 ```powershell
-pwsh   -File .\tests\self-test.ps1            # 离线断言（30 项）
+pwsh   -File .\tests\self-test.ps1            # 离线断言（35 项）
 pwsh   -File .\tests\self-test.ps1 -Live      # 追加两条联网用例
 powershell -File .\tests\self-test.ps1         # 5.1 兼容性
 ```
@@ -129,4 +130,4 @@ powershell -File .\tests\self-test.ps1         # 5.1 兼容性
 
 ## 版本
 
-- 0.1.0 (2026-11-16)：首个版本。链接抽取、并发探测、14 类判定、协议回退、CSV/MD/JSON 导出、30 项自检。
+- 0.1.0 (2026-11-16)：首个版本。链接抽取、并发探测、14 类判定、协议回退、CSV/MD/JSON 导出、35 项自检。

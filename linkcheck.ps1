@@ -114,7 +114,7 @@ if ($Url) {
         Write-Host ("找不到文件：{0}" -f $Path) -ForegroundColor Red
         exit 2
     }
-    $text = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
+    $text = Read-InputText -Path $Path
     $entries = Get-UrlFromText -Text ($text -split "`r?`n") -Source $Path
     $sourceLabel = $Path
 }
