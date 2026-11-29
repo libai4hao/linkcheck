@@ -165,8 +165,30 @@ Assert-True ($bomText[0] -ne [char]0xFEFF) 'BOM 不被当成正文'
 Assert-True ($bomText -match 'UTF-8 带 BOM') 'BOM 清单中文正常'
 Remove-Item -LiteralPath $inputDir -Recurse -Force
 
+Write-Host '== 7. 关键词与体积上限 ==' -ForegroundColor Cyan
+$v = Get-LinkVerdict -Probe (New-FakeProbe) -Keywords $keywords -BodyText '<html><body>正常站点<!-- 本站已关站 --></body></html>'
+Assert-True ($v.Code -eq 'OK') '注释里的关站字样不误判' ("实际 $($v.Code)")
+
+$v = Get-LinkVerdict -Probe (New-FakeProbe) -Keywords $keywords -BodyText ('<html><body>' + ('正常内容 ' * 80) + '<script>var t = "域名出售"</script></body></html>')
+Assert-True ($v.Code -eq 'OK') '脚本里的关键词不误判' ("实际 $($v.Code)")
+
+$v = Get-LinkVerdict -Probe (New-FakeProbe) -Keywords $keywords -BodyText '<html><body><h1>本站已关闭</h1></body></html>'
+Assert-True ($v.Code -eq 'CLOSED') '可见文本里的关站字样仍命中' ("实际 $($v.Code)")
+
+$v = Get-LinkVerdict -Probe (New-FakeProbe -ExitCode 63 -HttpCode '200') -Keywords $keywords
+Assert-True ($v.Code -eq 'OK_OVERSIZE' -and $v.Note -match 'HTTP 200' -and $v.Note -match '未完整下载') '体积超限保留 HTTP 证据' $v.Note
+
+$v = Get-LinkVerdict -Probe (New-FakeProbe -BodyBytes 577) -Keywords $keywords -Title 'Example Domain' -BodyText '<html><body><p>This domain is for use in documentation examples.</p><script src=/s.js></script></body></html>'
+Assert-True ($v.Code -eq 'OK') '正常小页面带一行脚本不算 JS 壳页' ("实际 $($v.Code)")
+
+$v = Get-LinkVerdict -Probe (New-FakeProbe -BodyBytes 1000) -Keywords $keywords -BodyText ('<html><body><script>' + ('var t=1;' * 120) + '</script></body></html>')
+Assert-True ($v.Code -eq 'JS_SHELL') '整页脚本仍判 JS 壳页' ("实际 $($v.Code)")
+
+$escaped = ConvertTo-CurlConfigValue 'Mozilla "x" \ y'
+Assert-True ($escaped -eq 'Mozilla \"x\" \\ y') 'curl 配置值转义引号与反斜杠' $escaped
+
 if ($Live) {
-    Write-Host '== 7. 联网用例 ==' -ForegroundColor Cyan
+    Write-Host '== 8. 联网用例 ==' -ForegroundColor Cyan
     $liveDir = New-TempWorkDir -Prefix 'lc_live'
     $rec = @(Invoke-CurlProbe -Url @('https://example.com/', 'https://linkcheck-demo-gone.invalid/') -WorkDir $liveDir -TimeoutSec 25 -Throttle 2)
     $ok = Get-LinkVerdict -Probe $rec[0] -Keywords $keywords -BodyText (Read-BodyText -Path $rec[0].BodyPath).Text

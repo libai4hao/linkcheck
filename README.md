@@ -83,7 +83,7 @@ $rows | Where-Object Severity -eq 'fail' | Select-Object Url, VerdictLabel
 | 可用 | 2xx/3xx + 正文正常 |
 | 可用（慢） | 2xx 但耗时超过 `-SlowSec`，或超时前已收到响应头与正文 |
 | 可用（提前结束） | curl 18：服务器提前断流，但正文完整 |
-| 可用（超大） | 响应体超过体积上限被截断 |
+| 可用（超大） | 响应体超过单条上限（默认 512KB）未完整下载，备注保留 HTTP 状态与类型 |
 | 可用（需换协议） | 原协议连不上，http/https 另一侧正常 |
 | 已跳转他站 | 跟随跳转后落到另一个注册域（如 site-a.example → site-b.example） |
 | 内容与预期不符 | 指定了 `-ExpectKeyword` 但页面没有 |
@@ -102,6 +102,9 @@ $rows | Where-Object Severity -eq 'fail' | Select-Object Url, VerdictLabel
 ## 设计取舍
 
 - **清单编码自动识别**：BOM → 严格 UTF-8 解码 → GB18030/GBK 回退。Windows 上另存为 ANSI 的清单不会再整篇乱码，非 Windows 平台缺代码页时按 UTF-8 降级并在 `Encoding` 字段标明。
+- **关键词只看可见文本**：先去掉 `<script>` / `<style>` / 注释再匹配，正文里引用的代码或注释不会把站点误判成"已关站 / 域名出售"。
+- **"需浏览器验证"要求脚本占比**：除了可见文字少，还要求脚本片段超过正文一半，正常小页面挂一行统计脚本不会被当成 JS 壳。
+- **单条落盘上限 512KB**：关键词判定只用开头一段，512KB 足够，长清单不会把临时目录撑到几百 MB。超限时备注里仍保留 HTTP 状态、内容类型与已下载字节。
 - **用 curl 而不是 Invoke-WebRequest**：curl 的退出码能区分 DNS、TCP、TLS、重置、超时，HTTP 客户端往往只会抛一句笼统的异常。
 - **每条 URL 生成一个 curl 配置文件**（`curl -K`）：Windows 下 `Start-Process` 传含空格/引号的参数极易出错，配置文件把 UA、Header、超时、写出口径都固化下来。
 - **并发靠多进程**：`Start-Process` 起一批 curl 再 `WaitForExit`，在 5.1 和 7.x 上行为一致，不依赖 `ForEach-Object -Parallel`。
@@ -118,7 +121,7 @@ $rows | Where-Object Severity -eq 'fail' | Select-Object Url, VerdictLabel
 ## 自检
 
 ```powershell
-pwsh   -File .\tests\self-test.ps1            # 离线断言（35 项）
+pwsh   -File .\tests\self-test.ps1            # 离线断言（42 项）
 pwsh   -File .\tests\self-test.ps1 -Live      # 追加两条联网用例
 powershell -File .\tests\self-test.ps1         # 5.1 兼容性
 ```
@@ -131,3 +134,4 @@ powershell -File .\tests\self-test.ps1         # 5.1 兼容性
 ## 版本
 
 - 0.1.0 (2026-11-16)：首个版本。链接抽取、并发探测、14 类判定、协议回退、CSV/MD/JSON 导出、35 项自检。
+- 0.1.1 (2026-11-29)：清单编码自动识别（BOM/UTF-8/GB18030），代码页不可用时降级；关键词只看可见文本、JS 壳要求脚本占比；单条落盘上限降到 512KB 并保留超限证据；`-Url` 去重；curl 配置值转义、进程句柄释放。自检 42 项。

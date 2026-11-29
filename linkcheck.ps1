@@ -104,7 +104,10 @@ $entries = @()
 $sourceLabel = ''
 
 if ($Url) {
+    # 命令行传入的重复链接在这里合并，避免同一条 URL 被探测两遍
+    $seenUrl = New-Object 'System.Collections.Generic.HashSet[string]'
     $entries = @($Url | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } |
+            Where-Object { $seenUrl.Add($_) } |
             ForEach-Object {
                 [pscustomobject]@{ Url = $_; Context = ''; Source = '(命令行)' }
             })

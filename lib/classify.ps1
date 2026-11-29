@@ -25,6 +25,28 @@ function Get-ContentFlag {
     return ''
 }
 
+function ConvertTo-VisibleText {
+    <#
+        .SYNOPSIS
+        去掉脚本/样式/注释与标签，得到用于关键词判定的可见文本。
+        关键词只看可见文本，避免正文里引用的代码、注释造成误判。
+    #>
+    param(
+        [string]$BodyText,
+        [int]$MaxChars = 12000
+    )
+    if (-not $BodyText) { return '' }
+    $t = $BodyText -replace '(?is)<script.*?</script>', ' '
+    $t = $t -replace '(?is)<style.*?</style>', ' '
+    $t = $t -replace '(?is)<!--.*?-->', ' '
+    $t = $t -replace '<[^>]+>', ' '
+    $t = $t -replace '&nbsp;', ' '
+    $t = $t -replace '\s+', ' '
+    $t = $t.Trim()
+    if ($t.Length -gt $MaxChars) { $t = $t.Substring(0, $MaxChars) }
+    return $t
+}
+
 function Get-LinkVerdict {
     <#
         .SYNOPSIS
@@ -49,10 +71,19 @@ function Get-LinkVerdict {
         [string]$OriginalUrl = ''
     )
 
-    $lowBody = ''
-    if ($BodyText) { $lowBody = $BodyText.ToLowerInvariant() }
     $lowTitle = ''
     if ($Title) { $lowTitle = $Title.ToLowerInvariant() }
+    # 关键词判定只看可见文本（去脚本/样式/注释），正文里引用的代码不会误伤
+    $visible = ''
+    if ($BodyText) { $visible = ConvertTo-VisibleText -BodyText $BodyText }
+    $lowVisible = $visible.ToLowerInvariant()
+    # 脚本片段总长度：用于区分“正常小页面带个统计脚本”和“整页都是 JS 的验证壳”
+    $scriptChars = 0
+    if ($BodyText) {
+        foreach ($m in [regex]::Matches($BodyText, '(?is)<script.*?</script>')) {
+            $scriptChars += $m.Value.Length
+        }
+    }
 
     $out = [pscustomobject]@{
         Code     = 'UNKNOWN'
@@ -73,7 +104,13 @@ function Get-LinkVerdict {
             $out.Code = 'OK_OVERSIZE'
             $out.Label = '可用（超大）'
             $out.Severity = 'ok'
-            $out.Note = '响应体超过体积上限，已截断'
+            # curl 因体积上限中止时仍会输出 write-out，把 HTTP 状态/类型留在结论里当证据
+            $evidence = @()
+            if ($Probe.HttpCode) { $evidence += ('HTTP ' + [string]$Probe.HttpCode) }
+            if ($Probe.ContentType) { $evidence += ([string]$Probe.ContentType) }
+            if ($Probe.SizeDownload -gt 0) { $evidence += ('已下载 {0:N0} 字节' -f $Probe.SizeDownload) }
+            $detail = if ($evidence.Count -gt 0) { ($evidence -join '，') + '；' } else { '' }
+            $out.Note = ($detail + '响应体超过体积上限，未完整下载（可调大 MaxBodyBytes）')
             return $out
         } else {
             switch ($exit) {
@@ -171,7 +208,7 @@ function Get-LinkVerdict {
     }
 
     if ($code -ge 400) {
-        $blk = Get-ContentFlag -HaystackLower $lowBody -TitleLower $lowTitle -Words $Keywords.Challenge
+        $blk = Get-ContentFlag -HaystackLower $lowVisible -TitleLower $lowTitle -Words $Keywords.Challenge
         if ($code -eq 429) {
             $out.Code = 'RATE_LIMIT'
             $out.Label = '被限流（429）'
@@ -213,7 +250,7 @@ function Get-LinkVerdict {
     }
 
     # 2xx / 3xx：看内容
-    $closed = Get-ContentFlag -HaystackLower $lowBody -TitleLower $lowTitle -Words $Keywords.Closed
+    $closed = Get-ContentFlag -HaystackLower $lowVisible -TitleLower $lowTitle -Words $Keywords.Closed
     if ($closed) {
         $out.Code = 'CLOSED'
         $out.Label = '已关站'
@@ -221,7 +258,7 @@ function Get-LinkVerdict {
         return $out
     }
 
-    $sale = Get-ContentFlag -HaystackLower $lowBody -TitleLower $lowTitle -Words $Keywords.ForSale
+    $sale = Get-ContentFlag -HaystackLower $lowVisible -TitleLower $lowTitle -Words $Keywords.ForSale
     if ($sale) {
         $out.Code = 'FOR_SALE'
         $out.Label = '域名出售'
@@ -229,7 +266,7 @@ function Get-LinkVerdict {
         return $out
     }
 
-    $parked = Get-ContentFlag -HaystackLower $lowBody -TitleLower $lowTitle -Words $Keywords.Parking
+    $parked = Get-ContentFlag -HaystackLower $lowVisible -TitleLower $lowTitle -Words $Keywords.Parking
     if ($parked) {
         $out.Code = 'PARKED'
         $out.Label = '域名停放'
@@ -237,7 +274,7 @@ function Get-LinkVerdict {
         return $out
     }
 
-    $blk2 = Get-ContentFlag -HaystackLower $lowBody -TitleLower $lowTitle -Words $Keywords.Challenge
+    $blk2 = Get-ContentFlag -HaystackLower $lowVisible -TitleLower $lowTitle -Words $Keywords.Challenge
     if ($blk2 -and $Probe.BodyBytes -lt 16384) {
         $out.Code = 'BLOCKED'
         $out.Label = '反爬拦截'
@@ -245,15 +282,10 @@ function Get-LinkVerdict {
         return $out
     }
 
-    # 只有脚本、几乎没有可见文字 -> 跳转壳/挑战页
-    $visibleText = ''
-    if ($BodyText) {
-        $visibleText = ($BodyText -replace '(?is)<script.*?</script>', ' ')
-        $visibleText = ($visibleText -replace '(?is)<style.*?</style>', ' ')
-        $visibleText = ($visibleText -replace '<[^>]+>', ' ')
-        $visibleText = ($visibleText -replace '&nbsp;', ' ').Trim()
-    }
-    if (($Probe.BodyBytes -lt 65536) -and ($BodyText -match '(?i)<script') -and ($visibleText.Length -lt 200)) {
+    # 整页几乎都是脚本、可见文字极少 -> 跳转壳/挑战页
+    # 不能只看“含 <script>”：正常小页面里挂一行统计脚本也会命中
+    $scriptDominant = ($scriptChars -gt 400) -and ($scriptChars * 2 -gt $Probe.BodyBytes)
+    if (($Probe.BodyBytes -lt 65536) -and $scriptDominant -and ($visible.Length -lt 200)) {
         $out.Code = 'JS_SHELL'
         $out.Label = '需浏览器验证'
         $out.Note = ('仅返回 {0} 字节脚本页，无可读内容' -f $Probe.BodyBytes)
@@ -289,7 +321,7 @@ function Get-LinkVerdict {
         $found = $false
         foreach ($k in $ExpectKeyword) {
             if ([string]::IsNullOrWhiteSpace($k)) { continue }
-            if ($lowBody.Contains($k.ToLowerInvariant())) { $found = $true; break }
+            if ($lowVisible.Contains($k.ToLowerInvariant())) { $found = $true; break }
         }
         if (-not $found) {
             $out.Code = 'CONTENT_CHANGED'

@@ -6,6 +6,19 @@
 
 Set-StrictMode -Version Latest
 
+function ConvertTo-CurlConfigValue {
+    <#
+        .SYNOPSIS
+        转义 curl 配置文件里双引号内的值（反斜杠与双引号）。
+        UA、URL 来自用户输入，不转义会把配置文件撑破。
+    #>
+    param([AllowEmptyString()][string]$Value)
+    if ($null -eq $Value) { return '' }
+    $v = $Value -replace '\\', '\\'
+    $v = $v -replace '"', '\"'
+    return $v
+}
+
 function New-CurlConfigFile {
     <#
         .SYNOPSIS
@@ -33,11 +46,11 @@ function New-CurlConfigFile {
         ('max-time = {0}' -f $TimeoutSec),
         ('connect-timeout = {0}' -f $ConnectTimeoutSec),
         ('max-filesize = {0}' -f $MaxBodyBytes),
-        ('user-agent = "{0}"' -f $UserAgent),
+        ('user-agent = "{0}"' -f (ConvertTo-CurlConfigValue $UserAgent)),
         'header = "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"',
         'header = "Accept-Language: zh-CN,zh;q=0.9,en;q=0.8"',
-        ('url = "{0}"' -f $Url),
-        ('output = "{0}"' -f $bodyFw),
+        ('url = "{0}"' -f (ConvertTo-CurlConfigValue $Url)),
+        ('output = "{0}"' -f (ConvertTo-CurlConfigValue $bodyFw)),
         $writeOut
     )
     [IO.File]::WriteAllText($ConfigPath, ($lines -join "`n"), (New-Object 'System.Text.UTF8Encoding' $false))
@@ -164,6 +177,8 @@ function Invoke-CurlProbe {
                     BodyPath     = $item.Body
                     BodyBytes    = $bodyBytes
                 })
+            # 显式释放进程句柄，避免长清单跑完后堆积未回收的进程对象
+            try { $item.Process.Dispose() } catch { }
         }
     }
 
