@@ -84,13 +84,13 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
-. (Join-Path $root 'lib\common.ps1')
-. (Join-Path $root 'lib\probe.ps1')
-. (Join-Path $root 'lib\classify.ps1')
-. (Join-Path $root 'lib\report.ps1')
+. (Join-Path (Join-Path $root 'lib') 'common.ps1')
+. (Join-Path (Join-Path $root 'lib') 'probe.ps1')
+. (Join-Path (Join-Path $root 'lib') 'classify.ps1')
+. (Join-Path (Join-Path $root 'lib') 'report.ps1')
 
-$settings = Import-PowerShellDataFile -Path (Join-Path $root 'config\settings.psd1')
-$keywords = Import-PowerShellDataFile -Path (Join-Path $root 'config\keywords.psd1')
+$settings = Import-PowerShellDataFile -Path (Join-Path (Join-Path $root 'config') 'settings.psd1')
+$keywords = Import-PowerShellDataFile -Path (Join-Path (Join-Path $root 'config') 'keywords.psd1')
 
 if (-not $PSBoundParameters.ContainsKey('TimeoutSec')) { $TimeoutSec = $settings.TimeoutSec }
 if (-not $PSBoundParameters.ContainsKey('ConnectTimeoutSec')) { $ConnectTimeoutSec = $settings.ConnectTimeoutSec }

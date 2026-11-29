@@ -9,14 +9,14 @@
 param([switch]$Live)
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+$root = Split-Path -Parent $PSScriptRoot
 
-. (Join-Path $root 'lib\common.ps1')
-. (Join-Path $root 'lib\probe.ps1')
-. (Join-Path $root 'lib\classify.ps1')
-. (Join-Path $root 'lib\report.ps1')
+. (Join-Path (Join-Path $root 'lib') 'common.ps1')
+. (Join-Path (Join-Path $root 'lib') 'probe.ps1')
+. (Join-Path (Join-Path $root 'lib') 'classify.ps1')
+. (Join-Path (Join-Path $root 'lib') 'report.ps1')
 
-$keywords = Import-PowerShellDataFile -Path (Join-Path $root 'config\keywords.psd1')
+$keywords = Import-PowerShellDataFile -Path (Join-Path (Join-Path $root 'config') 'keywords.psd1')
 
 $script:pass = 0
 $script:fail = 0
